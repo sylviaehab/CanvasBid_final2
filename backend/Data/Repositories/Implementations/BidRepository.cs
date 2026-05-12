@@ -65,13 +65,14 @@ public class BidRepository : Repository<Bid>, IBidRepository
             return false;
 
         var highestBid = await GetHighestBidAmountAsync(artworkId);
+        
+        // If no bids yet, the first bid must be at least StartingPrice + $10
         if (highestBid == 0)
         {
-            return newBidAmount >= artwork.StartingPrice;
+            return newBidAmount >= (artwork.StartingPrice + MINIMUM_BID_INCREMENT);
         }
 
-        return newBidAmount >= highestBid + MINIMUM_BID_INCREMENT;
-        
-
+        // Subsequent bids must be at least Current Highest + $10
+        return newBidAmount >= (highestBid + MINIMUM_BID_INCREMENT);
     }
 }

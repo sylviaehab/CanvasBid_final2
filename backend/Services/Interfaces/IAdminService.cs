@@ -1,6 +1,7 @@
 namespace CanvasBid.Services;
 using CanvasBid.DTOS.ArtworkDtos;
 using CanvasBid.DTOS.UserDtos;
+using CanvasBid.DTOS.AdminDtos;
 
 public interface IAdminService
 {
@@ -10,4 +11,5 @@ public interface IAdminService
     Task<bool> RejectArtistAsync(int artistId);
     Task<bool> ApproveArtworkAsync(int artworkId);
     Task<bool> RejectArtworkAsync(int artworkId);
+    Task<SystemStatsDto> GetSystemStatsAsync();
 }

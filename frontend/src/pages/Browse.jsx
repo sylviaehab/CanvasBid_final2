@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import api from '../lib/api.js'
+import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
+import api, { SIGNALR_BASE_URL } from '../lib/api.js'
 import ArtworkCard from '../components/ArtworkCard.jsx'
 
 export default function Browse() {
@@ -18,28 +19,48 @@ export default function Browse() {
     [filters]
   )
 
-  useEffect(() => {
-    let active = true
-
-    async function load() {
-      try {
-        const data = hasFilters ? await api.searchArtworks(filters) : await api.getArtworks()
-        if (active) {
-          setArtworks(Array.isArray(data) ? data : [])
-          setNotice('')
-        }
-      } catch (error) {
-        if (active) {
-          setNotice(error.message)
-          setArtworks([])
-        }
+  const load = async (active = true) => {
+    try {
+      const data = hasFilters ? await api.searchArtworks(filters) : await api.getArtworks()
+      if (active) {
+        setArtworks(Array.isArray(data) ? data : [])
+        setNotice('')
+      }
+    } catch (error) {
+      if (active) {
+        setNotice(error.message)
+        setArtworks([])
       }
     }
+  }
 
-    load()
+  useEffect(() => {
+    let active = true
+    load(active)
+    return () => { active = false }
+  }, [filters, hasFilters])
+
+  useEffect(() => {
+    const connection = new HubConnectionBuilder()
+      .withUrl(`${SIGNALR_BASE_URL}/auctionHub`)
+      .withAutomaticReconnect()
+      .configureLogging(LogLevel.Warning)
+      .build()
+
+    connection.on('NewArtworkAvailable', () => {
+      // Refresh the list when a new artwork is approved
+      load()
+    })
+
+    connection.on('AuctionClosed', () => {
+      // Refresh the list when an auction ends to update statuses
+      load()
+    })
+
+    connection.start().catch(err => console.error('SignalR Connection Error: ', err))
 
     return () => {
-      active = false
+      connection.stop().catch(() => {})
     }
   }, [filters, hasFilters])
 

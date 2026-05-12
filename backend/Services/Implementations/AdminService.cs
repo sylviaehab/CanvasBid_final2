@@ -2,6 +2,7 @@ using AutoMapper;
 using CanvasBid.Data.Repositories;
 using CanvasBid.DTOS.ArtworkDtos;
 using CanvasBid.DTOS.UserDtos;
+using CanvasBid.DTOS.AdminDtos;
 using CanvasBid.Models;
 
 namespace CanvasBid.Services;
@@ -10,12 +11,18 @@ public class AdminService : IAdminService
 {
     private readonly IUserRepository _userRepository;
     private readonly IArtworkRepository _artworkRepository;
+    private readonly IBidRepository _bidRepository;
     private readonly IMapper _mapper;
 
-    public AdminService(IUserRepository userRepository, IArtworkRepository artworkRepository, IMapper mapper)
+    public AdminService(
+        IUserRepository userRepository, 
+        IArtworkRepository artworkRepository, 
+        IBidRepository bidRepository,
+        IMapper mapper)
     {
         _userRepository = userRepository;
         _artworkRepository = artworkRepository;
+        _bidRepository = bidRepository;
         _mapper = mapper;
     }
 
@@ -96,5 +103,23 @@ public class AdminService : IAdminService
         _artworkRepository.Update(artwork);
         await _artworkRepository.SaveChangesAsync();
         return true;
+    }
+
+    public async Task<SystemStatsDto> GetSystemStatsAsync()
+    {
+        var allUsers = await _userRepository.GetAllAsync();
+        var allArtworks = await _artworkRepository.GetAllAsync();
+        // Since we don't have a direct count in IBidRepository, we'll get all and count
+        // or add a count method. For now, let's assume we can get all.
+        var allBids = await _bidRepository.GetAllAsync();
+
+        return new SystemStatsDto
+        {
+            TotalUsers = allUsers.Count(),
+            TotalArtists = allUsers.Count(u => u.Role == UserRole.Artist),
+            TotalBuyers = allUsers.Count(u => u.Role == UserRole.Buyer),
+            TotalArtworks = allArtworks.Count(),
+            TotalBids = allBids.Count()
+        };
     }
 }

@@ -15,24 +15,30 @@ public class ArtworkRepository : Repository<Artwork>, IArtworkRepository
     }
 
     public async Task<IEnumerable<Artwork>> GetActiveAuctionsAsync()
-
     {
-          var now = DateTime.UtcNow;
-        return await _dbSet.Where(a => (a.Status == ArtworkStatus.Active || a.Status == ArtworkStatus.Approved)
-            && a.AuctionStartTime <= now && a.AuctionEndTime > now)
-        .OrderByDescending(a=>a.AuctionEndTime).ToListAsync();
+        var now = DateTime.UtcNow;
+        return await _dbSet
+            .Include(a => a.Artist)
+            .Include(a => a.Bids)
+            .Where(a => (a.Status == ArtworkStatus.Active || a.Status == ArtworkStatus.Approved)
+                && a.AuctionStartTime <= now && a.AuctionEndTime > now)
+            .OrderByDescending(a=>a.AuctionEndTime).ToListAsync();
     }
 
     public async Task<IEnumerable<Artwork>> GetArtworksByCategoryAsync(string category)
     {
-        return await _dbSet.Where(a=>a.Category==category && a.Status==ArtworkStatus.Approved)
-        .OrderByDescending(a=>a.CreatedAt).ToListAsync();
+        return await _dbSet
+            .Include(a => a.Artist)
+            .Where(a=>a.Category==category && a.Status==ArtworkStatus.Approved)
+            .OrderByDescending(a=>a.CreatedAt).ToListAsync();
     }
 
     public async Task<IEnumerable<Artwork>> GetArtworksByPriceRangeAsync(decimal minPrice, decimal maxPrice)
     {
-        return await _dbSet.Where(a=>a.StartingPrice>=minPrice && a.StartingPrice<=maxPrice && a.Status==ArtworkStatus.Approved)
-        .OrderByDescending(a=>a.CreatedAt).ToListAsync();
+        return await _dbSet
+            .Include(a => a.Artist)
+            .Where(a=>a.StartingPrice>=minPrice && a.StartingPrice<=maxPrice && a.Status==ArtworkStatus.Approved)
+            .OrderByDescending(a=>a.CreatedAt).ToListAsync();
     }
 
     public async Task<Artwork?> GetByIdWithDetailsAsync(int id)
@@ -46,18 +52,25 @@ public class ArtworkRepository : Repository<Artwork>, IArtworkRepository
 
     public async Task<IEnumerable<Artwork>> GetEndedAuctionsAsync()
     {
-         var now = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        // Reduced buffer to 10 seconds to declare winner faster, 
+        // while still allowing for minimal network latency.
+        var safetyBuffer = now.AddSeconds(-10);
+        
         return await _dbSet
-            .Where(a => a.AuctionEndTime <= now)
+            .Include(a => a.Artist)
+            .Where(a => a.AuctionEndTime <= safetyBuffer && (a.Status == ArtworkStatus.Active || a.Status == ArtworkStatus.Approved))
             .OrderByDescending(a => a.AuctionEndTime)
             .ToListAsync();
     }
 
     public async Task<IEnumerable<Artwork>> GetPendingApprovalAsync()
     {
-        return await _dbSet.Where(a => a.Status == ArtworkStatus.Pending)
-        .OrderBy(a => a.CreatedAt)
-        .ToListAsync();
+        return await _dbSet
+            .Include(a => a.Artist)
+            .Where(a => a.Status == ArtworkStatus.Pending)
+            .OrderBy(a => a.CreatedAt)
+            .ToListAsync();
     }
 
     public async Task<IEnumerable<Artwork>> GetWithBidsAsync(int artworkId)
@@ -71,6 +84,7 @@ public class ArtworkRepository : Repository<Artwork>, IArtworkRepository
     public async Task<IEnumerable<Artwork>> SearchByCategoryAsync(string category)
     {
        return await _dbSet
+            .Include(a => a.Artist)
             .Where(a => a.Category.Contains(category) && a.Status == ArtworkStatus.Approved)
             .OrderByDescending(a => a.CreatedAt)
             .ToListAsync();
@@ -79,6 +93,7 @@ public class ArtworkRepository : Repository<Artwork>, IArtworkRepository
     public async Task<IEnumerable<Artwork>> SearchByTitleAsync(string title)
     {
         return await _dbSet
+            .Include(a => a.Artist)
             .Where(a => a.Title.Contains(title) && a.Status == ArtworkStatus.Approved)
             .OrderByDescending(a => a.CreatedAt)
             .ToListAsync();

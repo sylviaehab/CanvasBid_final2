@@ -1,6 +1,6 @@
-
 using Microsoft.AspNetCore.SignalR;
 using CanvasBid.Data.Repositories;
+using Microsoft.AspNetCore.Authorization;
 
 namespace CanvasBid.SignalR;
 
@@ -165,6 +165,13 @@ public class AuctionHub : Hub
     {
         try
         {
+            // Strict check: Only Buyers can send messages
+            if (!Context.User.IsInRole("Buyer"))
+            {
+                await Clients.Caller.SendAsync("Error", "Only buyers are allowed to participate in the chat.");
+                return;
+            }
+
             var groupName = $"auction_{auctionId}";
 
             await Clients.Group(groupName)

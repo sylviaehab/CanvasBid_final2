@@ -11,6 +11,7 @@ public class ArtworkDto
     public string Tags { get; set; } = string.Empty;
     public string ImageUrl { get; set; } = string.Empty;
     public decimal InitialPrice { get; set; }
+    public decimal CurrentBid { get; set; } // Added for real-time browse updates
     public decimal BuyNowPrice { get; set; }
     public DateTime AuctionStartTime { get; set; }
     public DateTime AuctionEndTime { get; set; }

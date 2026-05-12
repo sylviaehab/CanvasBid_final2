@@ -2,6 +2,7 @@ using AutoMapper;
 using CanvasBid.Data.Repositories;
 using CanvasBid.DTOS.ArtworkDtos;
 using CanvasBid.Models;
+using CanvasBid.Services.Implementations;
 
 namespace CanvasBid.Services;
 
@@ -10,12 +11,18 @@ public class ArtworkService : IArtworkService
     private readonly IArtworkRepository _artworkRepository;
     private readonly IUserRepository _userRepository;
     private readonly IMapper _mapper;
+    private readonly SignalRNotificationService _signalRNotificationService;
 
-    public ArtworkService(IArtworkRepository artworkRepository, IUserRepository userRepository, IMapper mapper)
+    public ArtworkService(
+        IArtworkRepository artworkRepository, 
+        IUserRepository userRepository, 
+        IMapper mapper,
+        SignalRNotificationService signalRNotificationService)
     {
         _artworkRepository = artworkRepository;
         _userRepository = userRepository;
         _mapper = mapper;
+        _signalRNotificationService = signalRNotificationService;
     }
 
     public async Task<ArtworkDto?> GetArtworkByIdAsync(int id)
@@ -100,15 +107,25 @@ public class ArtworkService : IArtworkService
             return false;
         }
 
-        if (newEndTime <= artwork.AuctionEndTime)
+        if (newEndTime <= DateTime.UtcNow)
         {
             return false;
         }
 
         artwork.AuctionEndTime = newEndTime;
         artwork.UpdatedAt = DateTime.UtcNow;
+
+        // If it was expired, re-activate it
+        if (artwork.Status == ArtworkStatus.Expired)
+        {
+            artwork.Status = ArtworkStatus.Active;
+        }
+
         _artworkRepository.Update(artwork);
         await _artworkRepository.SaveChangesAsync();
+        
+        await _signalRNotificationService.SendAuctionExtendedAsync(artwork.Id, artwork.AuctionEndTime);
+        
         return true;
     }
 
@@ -126,6 +143,7 @@ public class ArtworkService : IArtworkService
             return false;
         }
 
+        var oldStatus = artwork.Status;
         artwork.Status = status;
         var now = DateTime.UtcNow;
 
@@ -142,6 +160,12 @@ public class ArtworkService : IArtworkService
         artwork.UpdatedAt = DateTime.UtcNow;
         _artworkRepository.Update(artwork);
         await _artworkRepository.SaveChangesAsync();
+
+        if (status == ArtworkStatus.Approved || artwork.Status == ArtworkStatus.Active)
+        {
+            await _signalRNotificationService.SendNewArtworkApprovedAsync(artwork.Id, artwork.Title);
+        }
+
         return true;
     }
 }

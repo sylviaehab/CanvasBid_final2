@@ -30,6 +30,8 @@ public class MappingProfile : Profile
         CreateMap<Artwork, ArtworkDto>()
             .ForMember(dest => dest.ArtistId, opt => opt.MapFrom(src => src.ArtistID))
             .ForMember(dest => dest.ArtistName, opt => opt.MapFrom(src => src.Artist.UserName))
+            .ForMember(dest => dest.InitialPrice, opt => opt.MapFrom(src => src.StartingPrice))
+            .ForMember(dest => dest.CurrentBid, opt => opt.MapFrom(src => src.Bids.Any() ? src.Bids.Max(b => b.Amount) : src.StartingPrice))
             .ForMember(dest => dest.BuyNowPrice, opt => opt.MapFrom(src => src.BuyNowPrice ?? 0m))
             .ForMember(dest => dest.FinalPrice, opt => opt.MapFrom(src => src.finalPrice))
             .ForMember(dest => dest.WinnerId, opt => opt.MapFrom(src => src.WinnerID));

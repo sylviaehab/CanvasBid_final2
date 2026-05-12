@@ -11,6 +11,8 @@ using Microsoft.OpenApi.Models; // Fix for OpenAPI build errors
 using CanvasBid.SignalR; // Hub namespace
 using CanvasBid.Services.Implementations;
 using System.Security.Claims;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -108,9 +110,10 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AllowAll", policy =>
     {
         policy
-            .AllowAnyOrigin()
+            .SetIsOriginAllowed(_ => true) // Allow any origin with credentials
             .AllowAnyMethod()
-            .AllowAnyHeader();
+            .AllowAnyHeader()
+            .AllowCredentials(); // Required for SignalR
     });
 });
 
@@ -118,7 +121,33 @@ builder.Services.AddCors(options =>
 builder.Services.AddSignalR();
 
 // ===== CONTROLLERS & SWAGGER =====
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
+
+// Configure API Behavior to simplify error responses (remove URLs from validation errors)
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.SuppressMapClientErrors = true;
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var errors = context.ModelState
+            .Where(e => e.Value?.Errors.Count > 0)
+            .ToDictionary(
+                kvp => kvp.Key,
+                kvp => kvp.Value?.Errors.Select(e => e.ErrorMessage).ToArray()
+            );
+
+        return new BadRequestObjectResult(new
+        {
+            error = "Validation failed",
+            details = errors
+        });
+    };
+});
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -228,11 +257,18 @@ app.UseExceptionHandler(exceptionHandlerApp =>
         context.Response.ContentType = "application/json";
         
         var exceptionHandlerPathFeature = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerPathFeature>();
+        var originalMessage = exceptionHandlerPathFeature?.Error.Message ?? "An internal server error occurred.";
         
+        // Strictly sanitize: remove any technical URLs or path-like strings
+        var sanitizedMessage = System.Text.RegularExpressions.Regex.Replace(
+            originalMessage, 
+            @"(http[s]?://[^\s]*)|([a-zA-Z]:\\[^\s]*)|(/[^\s]*/[^\s]*)", 
+            "[HIDDEN]");
+
         await context.Response.WriteAsJsonAsync(new
         {
-            error = "An unexpected error occurred",
-            message = app.Environment.IsDevelopment() ? exceptionHandlerPathFeature?.Error.Message : "Internal server error",
+            error = "Server Error",
+            details = app.Environment.IsDevelopment() ? sanitizedMessage : "Please contact support if the issue persists.",
             timestamp = DateTime.UtcNow
         });
     });

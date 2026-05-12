@@ -62,46 +62,58 @@ public class BidService : IBidService
         };
     }
 
-    public async Task<bool> PlaceBidAsync(CreateBidDto bidDto, int bidderId)
+    public async Task<(bool success, string message)> PlaceBidAsync(CreateBidDto bidDto, int bidderId)
     {
         var artwork = await _artworkRepository.GetByIdAsync(bidDto.ArtworkId);
         if (artwork == null)
         {
-            Console.WriteLine("REJECTED: Artwork not found.");
-            return false;
+            return (false, "Artwork not found.");
         }
 
         if (artwork.Status == ArtworkStatus.Rejected || artwork.Status == ArtworkStatus.Pending)
         {
-            Console.WriteLine($"REJECTED: Artwork status is {artwork.Status}.");
-            return false;
+            return (false, "This artwork is not currently open for bidding.");
+        }
+
+        if (artwork.Status == ArtworkStatus.Sold)
+        {
+            return (false, "The auction has already been completed and the artwork is sold.");
         }
 
         var now = DateTime.UtcNow;
-        if (now < artwork.AuctionStartTime || now >= artwork.AuctionEndTime)
+        if (now < artwork.AuctionStartTime)
         {
-            Console.WriteLine($"REJECTED: Time mismatch. UTC Now: {now}, Start: {artwork.AuctionStartTime}, End: {artwork.AuctionEndTime}");
-            return false;
+            return (false, "The auction hasn't started yet.");
+        }
+
+        // Keep a very small grace period (5 seconds) strictly for network latency
+        var gracePeriod = TimeSpan.FromSeconds(5);
+        if (now >= (artwork.AuctionEndTime + gracePeriod))
+        {
+            return (false, "The auction has already ended.");
         }
 
         var isValidBid = await _bidRepository.BidExceedsMinimumAsync(artwork.Id, bidDto.Amount);
         if (!isValidBid)
         {
-            Console.WriteLine($"REJECTED: Bid amount {bidDto.Amount} is too low.");
-            return false;
+            var currentHighest = await _bidRepository.GetHighestBidAmountAsync(artwork.Id);
+            var minRequired = currentHighest > 0 ? currentHighest + 10 : artwork.StartingPrice + 10;
+            return (false, $"Your bid is too low. The minimum required bid is ${minRequired:F2}.");
         }
 
         var previousHighest = await _bidRepository.GetHighestBidAsync(artwork.Id);
         if (previousHighest != null)
         {
+            if (previousHighest.BidderId == bidderId)
+            {
+                return (false, "You are already the highest bidder.");
+            }
+
             previousHighest.IsOutbid = true;
             _bidRepository.Update(previousHighest);
 
-            if (previousHighest.BidderId != bidderId)
-            {
-                await _notificationService.SendNotificationAsync(previousHighest.BidderId,
-                    $"You have been outbid on '{artwork.Title}'.");
-            }
+            await _notificationService.SendNotificationAsync(previousHighest.BidderId,
+                $"You have been outbid on '{artwork.Title}'.");
         }
 
         var bid = new Bid
@@ -115,18 +127,23 @@ public class BidService : IBidService
 
         await _bidRepository.AddAsync(bid);
 
+        // --- Extension Logic REMOVED ---
+        // We no longer extend the auction time automatically when a bid is placed.
+        // ------------------------------
+
         if (artwork.Status == ArtworkStatus.Approved)
         {
             artwork.Status = ArtworkStatus.Active;
-            _artworkRepository.Update(artwork);
         }
-
+        
+        _artworkRepository.Update(artwork);
         await _bidRepository.SaveChangesAsync();
 
         var bidder = await _userRepository.GetByIdAsync(bidderId);
         var bidderName = bidder?.UserName ?? "Bidder";
 
         await _signalRNotificationService.SendBidUpdateAsync(artwork.Id, bid.Amount, bidderName);
-        return true;
+        
+        return (true, "Bid placed successfully.");
     }
 }

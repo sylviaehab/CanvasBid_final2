@@ -43,7 +43,32 @@ async function request(path, options = {}) {
   const data = isJson ? await response.json() : await response.text()
 
   if (!response.ok) {
-    const message = (data && data.message) || (data && data.error) || data || 'Request failed'
+    let message = 'An unexpected error occurred'
+    
+    if (data && typeof data === 'object') {
+      // Handle simplified backend structure: { error: "...", details: "..." or {...} }
+      if (data.details) {
+        if (typeof data.details === 'string') {
+          message = data.details
+        } else if (typeof data.details === 'object') {
+          // Extract validation error messages
+          const errorList = Object.values(data.details).flat()
+          if (errorList.length > 0) {
+            message = errorList.join('. ')
+          }
+        }
+      } else if (data.error) {
+        message = data.error
+      } else if (data.message) {
+        message = data.message
+      }
+    } else if (typeof data === 'string' && data.trim()) {
+      message = data
+    }
+    
+    // Final check to remove any accidentally leaked URLs in the frontend display
+    message = message.replace(/http[s]?:\/\/[^\s]*/g, '[URL]')
+    
     throw new Error(message)
   }
 

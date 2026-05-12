@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import api from '../lib/api.js'
 import { useAuth } from '../hooks/useAuth.js'
 
@@ -44,17 +45,28 @@ export default function Watchlist() {
       ) : (
         <div className="list">
           {items.map((item) => (
-            <div className="list-item" key={item.id}>
-              <div>
-                <div className="card-title">{item.artworkTitle}</div>
+            <div className="list-item" key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ flex: 1 }}>
+                <Link 
+                  to={`/artworks/${item.artworkId}`} 
+                  className="card-title" 
+                  style={{ textDecoration: 'none', color: 'var(--ink)', cursor: 'pointer', display: 'block', marginBottom: '4px' }}
+                >
+                  {item.artworkTitle}
+                </Link>
                 <div className="meta">
                   New bid alerts: {item.notifyOnNewBid ? 'On' : 'Off'} | Ending alerts:{' '}
                   {item.notifyOnAuctionEnding ? 'On' : 'Off'}
                 </div>
               </div>
-              <button className="button ghost" type="button" onClick={() => handleRemove(item.artworkId)}>
-                Remove
-              </button>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <Link to={`/artworks/${item.artworkId}`} className="button ghost" style={{ fontSize: '12px' }}>
+                  View
+                </Link>
+                <button className="button danger" type="button" onClick={() => handleRemove(item.artworkId)} style={{ fontSize: '12px' }}>
+                  Remove
+                </button>
+              </div>
             </div>
           ))}
         </div>

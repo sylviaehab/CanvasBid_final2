@@ -151,7 +151,18 @@ export default function ArtistDashboard() {
 
     try {
       await api.extendAuction(artworkId, iso, token)
+
+      // Update local state to reflect the new end time immediately
+      setArtworks((prev) =>
+        prev.map((item) => item.id === artworkId ? { ...item, auctionEndTime: iso } : item)
+      )
+
       setNotice('Auction end time updated.')
+      setExtendInputs(prev => {
+        const next = { ...prev }
+        delete next[artworkId]
+        return next
+      })
     } catch (error) {
       setNotice(error.message)
     }
@@ -303,7 +314,7 @@ export default function ArtistDashboard() {
                 {myArtworks.filter(a => a.status === 'Active').length}
               </div>
             </div>
-            <div style={{
+            {/* <div style={{
               background: 'linear-gradient(135deg, rgba(139, 95, 184, 0.1) 0%, rgba(139, 95, 184, 0.05) 100%)',
               padding: '16px',
               borderRadius: 'var(--radius-sm)',
@@ -311,9 +322,9 @@ export default function ArtistDashboard() {
             }}>
               <div className="helper">Completed</div>
               <div style={{ fontSize: '24px', fontWeight: '700', color: 'var(--purple)' }}>
-                {myArtworks.filter(a => a.status === 'Closed').length}
+                {myArtworks.filter(a => a.status === 'Closed' || a.status === 'Sold').length}
               </div>
-            </div>
+            </div> */}
           </div>
         </div>
       </div>
@@ -329,11 +340,11 @@ export default function ArtistDashboard() {
           <div className="list">
             {myArtworks.map((artwork) => (
               <div key={artwork.id} className="list-item" style={{ alignItems: 'flex-start', gap: '20px' }}>
-                <img 
-                  src={artwork.imageUrl || 'https://placehold.co/80x80/faf9f6/d4af37?text=Art'} 
-                  alt={artwork.title} 
+                <img
+                  src={artwork.imageUrl || 'https://placehold.co/80x80/faf9f6/d4af37?text=Art'}
+                  alt={artwork.title}
                   onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/80x80/faf9f6/d4af37?text=Art'; }}
-                  style={{ width: '80px', height: '80px', borderRadius: 'var(--radius-sm)', objectFit: 'cover', background: 'var(--sand)' }} 
+                  style={{ width: '80px', height: '80px', borderRadius: 'var(--radius-sm)', objectFit: 'cover', background: 'var(--sand)' }}
                 />
                 <div style={{ flex: 1 }}>
                   <div className="card-title" style={{ marginBottom: '4px' }}>{artwork.title}</div>
@@ -461,10 +472,10 @@ export default function ArtistDashboard() {
                           }
                           style={{ padding: '8px 10px', fontSize: '11px' }}
                         />
-                        <button 
-                          className="button primary" 
-                          type="button" 
-                          onClick={() => handleExtend(artwork.id)} 
+                        <button
+                          className="button primary"
+                          type="button"
+                          onClick={() => handleExtend(artwork.id)}
                           style={{ fontSize: '12px', padding: '8px 12px' }}
                         >
                           Extend

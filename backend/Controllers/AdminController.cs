@@ -55,5 +55,9 @@ public class AdminController : ControllerBase
     }
 
     [HttpGet("stats")]
-    public async Task<IActionResult> SystemStatistics() => Ok();
+    public async Task<IActionResult> SystemStatistics()
+    {
+        var stats = await _adminService.GetSystemStatsAsync();
+        return Ok(stats);
+    }
 }

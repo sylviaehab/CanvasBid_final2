@@ -19,25 +19,24 @@ public class BidController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = "Buyer")]
-    public async Task<IActionResult> PlaceBid([FromBody] CreateBidDto dto)
+    public async Task<IActionResult> PlaceBid([FromBody] CreateBidDto bidDto)
     {
-        var userId = GetUserId();
-        if (userId == null)
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(userId))
         {
             return Unauthorized(new { message = "User not authenticated" });
         }
 
-        var placed = await _bidService.PlaceBidAsync(dto, userId.Value);
-        if (!placed)
+        var result = await _bidService.PlaceBidAsync(bidDto, int.Parse(userId));
+        if (!result.success)
         {
-            return BadRequest(new { message = "Bid rejected" });
+            return BadRequest(new { message = result.message });
         }
 
-        return Ok(new { message = "Bid placed" });
+        return Ok(new { message = result.message });
     }
 
     [HttpGet("artwork/{artworkId}")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetBidHistory(int artworkId)
     {
         var history = await _bidService.GetBidHistoryAsync(artworkId);
@@ -50,21 +49,9 @@ public class BidController : ControllerBase
     }
 
     [HttpGet("highest/{artworkId}")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetHighestBid(int artworkId)
     {
-        var highest = await _bidService.GetHighestBidAsync(artworkId);
-        return Ok(new { artworkId, highestBid = highest });
-    }
-
-    private int? GetUserId()
-    {
-        var claim = User.FindFirst(ClaimTypes.NameIdentifier);
-        if (claim == null)
-        {
-            return null;
-        }
-
-        return int.TryParse(claim.Value, out var userId) ? userId : null;
+        var highestBid = await _bidService.GetHighestBidAsync(artworkId);
+        return Ok(new { highestBid });
     }
 }

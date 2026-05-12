@@ -21,6 +21,7 @@ export default function ArtworkDetails() {
   const [auctionStatus, setAuctionStatus] = useState(null)
   const [watchlistItem, setWatchlistItem] = useState(null)
   const [watchPrefs, setWatchPrefs] = useState({ notifyOnNewBid: true, notifyOnAuctionEnding: true })
+  const [isConnected, setIsConnected] = useState(false)
   const connectionRef = useRef(null)
 
   const isBuyer = user?.role === 'Buyer'
@@ -30,6 +31,25 @@ export default function ArtworkDetails() {
     if (auctionStatus?.currentBid) return auctionStatus.currentBid
     return artwork?.initialPrice || 0
   }, [highest, auctionStatus, artwork])
+
+  const minRequiredBid = useMemo(() => {
+    return highestBid + 10
+  }, [highestBid])
+
+  const refreshData = async () => {
+    try {
+      const [artworkData, historyData, highestData] = await Promise.all([
+        api.getArtwork(artworkId),
+        api.getBidHistory(artworkId),
+        api.getHighestBid(artworkId),
+      ])
+      setArtwork(artworkData)
+      setHistory(historyData)
+      setHighest(highestData)
+    } catch (err) {
+      console.error('Failed to refresh data:', err)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -90,7 +110,7 @@ export default function ArtworkDetails() {
         accessTokenFactory: () => token || '',
       })
       .withAutomaticReconnect()
-      .configureLogging(LogLevel.Warning)
+      .configureLogging(LogLevel.Information)
       .build()
 
     const addActivity = (message) => {
@@ -98,27 +118,30 @@ export default function ArtworkDetails() {
     }
 
     connection.on('NewBidPlaced', (payload) => {
-      if (payload?.auctionId === artworkId) {
+      console.log('Received NewBidPlaced:', payload)
+      if (Number(payload?.auctionId) === artworkId) {
         addActivity(payload.message)
         setHighest({ highestBid: payload.amount })
+        setAuctionStatus(prev => prev ? { ...prev, bidCount: (prev.bidCount || 0) + 1, currentBid: payload.amount } : null)
         api.getBidHistory(artworkId).then(setHistory).catch(() => {})
       }
     })
 
-    connection.on('AuctionEnding', (payload) => {
-      addActivity(payload.message)
+    connection.on('AuctionExtended', (payload) => {
+      console.log('Received AuctionExtended:', payload)
+      if (Number(payload?.auctionId) === artworkId) {
+        addActivity(payload.message)
+        setArtwork(prev => prev ? { ...prev, auctionEndTime: payload.newEndTime } : null)
+        setAuctionStatus(prev => prev ? { ...prev, auctionEndTime: payload.newEndTime } : null)
+      }
     })
 
     connection.on('AuctionClosed', (payload) => {
-      addActivity(payload.message)
-    })
-
-    connection.on('UserJoined', (payload) => {
-      addActivity(payload.message)
-    })
-
-    connection.on('UserLeft', (payload) => {
-      addActivity(payload.message)
+      console.log('Received AuctionClosed:', payload)
+      if (Number(payload?.auctionId) === artworkId) {
+        addActivity(payload.message)
+        setArtwork(prev => prev ? { ...prev, status: 'Expired' } : null)
+      }
     })
 
     connection.on('ReceiveMessage', (payload) => {
@@ -130,25 +153,35 @@ export default function ArtworkDetails() {
     })
 
     connection.on('Error', (message) => {
-      addActivity(message)
+      console.error('SignalR Hub Error:', message)
+      addActivity(`Error: ${message}`)
+      setNotice(message)
     })
 
     connection
       .start()
       .then(async () => {
         if (!active) return
+        console.log('SignalR Connected to Hub')
+        setIsConnected(true)
         await connection.invoke('JoinAuction', artworkId)
         await connection.invoke('GetAuctionStatus', artworkId)
       })
-      .catch(() => {
-        if (active) setNotice('Live updates are unavailable.')
+      .catch((err) => {
+        console.error('SignalR Connection Failed:', err)
+        if (active) {
+          setIsConnected(false)
+          setNotice('Live updates are currently unavailable.')
+        }
       })
 
     connectionRef.current = connection
 
     return () => {
       active = false
-      connection.invoke('LeaveAuction', artworkId).catch(() => {})
+      if (connection.state === 'Connected') {
+        connection.invoke('LeaveAuction', artworkId).catch(() => {})
+      }
       connection.stop().catch(() => {})
     }
   }, [artworkId, token])
@@ -163,24 +196,19 @@ export default function ArtworkDetails() {
     }
 
     const amount = Number(bidAmount)
-    if (!amount || amount < 10) {
-      setNotice('Bid must be at least $10.')
+    if (!amount || amount < minRequiredBid) {
+      setNotice(`Each new bid must be at least $10 higher than the current price. Minimum required: ${formatMoney(minRequiredBid)}`)
       return
     }
 
     try {
       await api.placeBid({ artworkId, amount }, token)
       setBidAmount('')
-      const connection = connectionRef.current
-      if (connection && connection.state === 'Connected') {
-        await connection.invoke('PlaceBid', artworkId, user.id, amount, user.username)
-      } else {
-        console.warn('SignalR not connected. Skipping live broadcast from client.')
-      }
-      const highestData = await api.getHighestBid(artworkId)
-      const historyData = await api.getBidHistory(artworkId)
-      setHighest(highestData)
-      setHistory(historyData)
+      
+      // Manually refresh data to ensure immediate feedback for the current user
+      await refreshData()
+      
+      console.log('Bid placed successfully via REST API.')
     } catch (error) {
       setNotice(error.message)
     }
@@ -216,6 +244,12 @@ export default function ArtworkDetails() {
 
   const handleSendMessage = async () => {
     if (!chatMessage.trim()) return
+    
+    if (!isBuyer) {
+      setNotice('Only buyers can participate in the chat.')
+      return
+    }
+
     const connection = connectionRef.current
     if (!connection || connection.state !== 'Connected') {
       setNotice('Cannot send message: Live room is disconnected.')
@@ -286,16 +320,16 @@ export default function ArtworkDetails() {
         <div className="panel stack">
           <div style={{ paddingBottom: '16px', borderBottom: '1px solid rgba(31, 29, 26, 0.1)' }}>
             <div className="section-title" style={{ margin: '0 0 6px' }}>Place your bid</div>
-            <p className="helper">Only buyers can participate in live auctions.</p>
+            <p className="helper">Minimum bid: <strong>{formatMoney(minRequiredBid)}</strong></p>
           </div>
           <form className="form" onSubmit={handlePlaceBid} style={{ gap: '12px' }}>
             <div>
-              <div className="helper" style={{ marginBottom: '6px', fontWeight: '600' }}>Bid Amount (minimum: $10)</div>
+              <div className="helper" style={{ marginBottom: '6px', fontWeight: '600' }}>Bid Amount (min. increase $10)</div>
               <input
                 className="input"
-                placeholder="Enter your bid"
+                placeholder={`e.g. ${minRequiredBid}`}
                 type="number"
-                min="10"
+                min={minRequiredBid}
                 step="0.01"
                 value={bidAmount}
                 onChange={(event) => setBidAmount(event.target.value)}
@@ -341,16 +375,16 @@ export default function ArtworkDetails() {
           <div style={{ paddingTop: '16px' }}>
             <div className="card-title" style={{ marginBottom: '12px' }}>Live room status</div>
             <div style={{
-              background: 'linear-gradient(135deg, rgba(44, 122, 123, 0.1) 0%, rgba(44, 122, 123, 0.05) 100%)',
+              background: isConnected ? 'linear-gradient(135deg, rgba(44, 122, 123, 0.1) 0%, rgba(44, 122, 123, 0.05) 100%)' : 'linear-gradient(135deg, rgba(235, 68, 90, 0.1) 0%, rgba(235, 68, 90, 0.05) 100%)',
               padding: '12px',
               borderRadius: 'var(--radius-sm)',
-              border: '1px solid rgba(44, 122, 123, 0.2)',
+              border: isConnected ? '1px solid rgba(44, 122, 123, 0.2)' : '1px solid rgba(235, 68, 90, 0.2)',
               marginBottom: '12px'
             }}>
               <div className="helper">
-                {auctionStatus
-                  ? `📊 Status: ${auctionStatus.status} | 💬 Bids: ${auctionStatus.bidCount}`
-                  : '🔄 Connecting to live room...'}
+                {isConnected
+                  ? (auctionStatus ? `🟢 Connected | 📊 Status: ${auctionStatus.status} | 💬 Bids: ${auctionStatus.bidCount}` : '🟢 Connected | 🔄 Getting status...')
+                  : '🔴 Disconnected from live updates'}
               </div>
             </div>
             <div className="list" style={{ maxHeight: '180px', overflow: 'auto', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(31, 29, 26, 0.08)' }}>
@@ -390,12 +424,13 @@ export default function ArtworkDetails() {
         <div className="form-row" style={{ marginTop: '12px' }}>
           <input
             className="input"
-            placeholder="Share your thoughts..."
+            placeholder={isBuyer ? "Share your thoughts..." : "Only buyers can chat"}
             value={chatMessage}
             onChange={(event) => setChatMessage(event.target.value)}
             onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
+            disabled={!isBuyer}
           />
-          <button className="button secondary" type="button" onClick={handleSendMessage} style={{ padding: '0 16px' }}>
+          <button className="button secondary" type="button" onClick={handleSendMessage} style={{ padding: '0 16px' }} disabled={!isBuyer}>
             Send
           </button>
         </div>

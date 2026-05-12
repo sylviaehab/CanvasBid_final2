@@ -8,7 +8,16 @@ export function formatMoney(value) {
 
 export function formatDateTime(value) {
   if (!value) return '—'
-  return new Date(value).toLocaleString()
+  const date = new Date(value)
+  return date.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hour12: true
+  })
 }
 
 export function toIsoFromLocal(value) {

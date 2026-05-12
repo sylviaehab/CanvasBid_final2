@@ -74,10 +74,10 @@ export default function AppShell() {
             ) : (
               <>
                 <NavLink to="/login" className="button ghost">
-                  Sign in
+                  Login
                 </NavLink>
                 <NavLink to="/register" className="button primary">
-                  Join
+                  Register
                 </NavLink>
               </>
             )}
