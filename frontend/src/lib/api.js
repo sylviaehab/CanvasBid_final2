@@ -1,4 +1,21 @@
+import axios from 'axios'
+
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5208'
+
+const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+})
+
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('cb_token')
+  if (token && !config.headers?.Authorization) {
+    config.headers = {
+      ...config.headers,
+      Authorization: `Bearer ${token}`,
+    }
+  }
+  return config
+})
 
 function buildUrl(path) {
   return `${API_BASE_URL}${path}`
@@ -28,23 +45,28 @@ async function request(path, options = {}) {
     headers['Content-Type'] = 'application/json'
   }
 
-  const response = await fetch(buildUrl(path), {
-    method,
-    headers,
-    body: hasBody ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
-  })
-
-  if (response.status === 204) {
-    return null
+  if (hasBody && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json'
   }
 
-  const contentType = response.headers.get('content-type') || ''
-  const isJson = contentType.includes('application/json')
-  const data = isJson ? await response.json() : await response.text()
+  try {
+    const response = await apiClient.request({
+      url: path,
+      method,
+      headers,
+      data: hasBody ? (body instanceof FormData ? body : body) : undefined,
+    })
 
-  if (!response.ok) {
+    if (response.status === 204) {
+      return null
+    }
+
+    return response.data
+  } catch (error) {
+    const response = error?.response
+    const data = response?.data
     let message = 'An unexpected error occurred'
-    
+
     if (data && typeof data === 'object') {
       // Handle simplified backend structure: { error: "...", details: "..." or {...} }
       if (data.details) {
@@ -64,15 +86,15 @@ async function request(path, options = {}) {
       }
     } else if (typeof data === 'string' && data.trim()) {
       message = data
+    } else if (error?.message) {
+      message = error.message
     }
-    
+
     // Final check to remove any accidentally leaked URLs in the frontend display
     message = message.replace(/http[s]?:\/\/[^\s]*/g, '[URL]')
-    
+
     throw new Error(message)
   }
-
-  return data
 }
 
 const api = {
